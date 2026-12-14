@@ -32,6 +32,10 @@ Solange kein privates npm-Registry genutzt wird, als Git-Dependency einbinden:
 }
 ```
 
+## Release und Rollout
+
+Release nur mit `npm run release` (erst `-- --dry-run`). Danach öffnet jedes Kundenrepo automatisch einen PR nach `dev` mit der neuen Version, geprüft mit `tsc` und neuen SQL-Dateien in `supabase/migrations/`. Nichts wird automatisch gemergt. Ablauf und Einrichtung: [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Lokale Entwicklung / Tests (vor dem ersten GitHub-Release)
 
 Solange `core-cms` noch nicht als `github:...#vX.Y.Z` released ist, bindet man es lokal über
