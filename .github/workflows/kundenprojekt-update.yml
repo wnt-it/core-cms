@@ -1,0 +1,186 @@
+# Wiederverwendbarer Workflow: hebt core-cms in einem Kundenprojekt und öffnet einen PR nach dev.
+#
+# Aufruf aus dem Kundenrepo mit docs/vorlagen/core-cms-update.yml (dort als
+# .github/workflows/core-cms-update.yml ablegen). Läuft täglich und per Knopf.
+#
+# Ablauf: neuester core-cms-Release ermitteln, mit package.json vergleichen. Ist er neuer
+# und gibt es noch keinen Branch dafür: Version heben, npm install, neue SQL-Dateien nach
+# supabase/migrations/ kopieren (nur kopieren, nicht ausführen), tsc prüfen, PR nach dev.
+# Gemergt wird nie automatisch. Vercel baut die Vorschau des Branches wie bei jedem Push.
+#
+# Einmalig im Kundenrepo nötig: Settings, Actions, General,
+# "Allow GitHub Actions to create and approve pull requests" anhaken.
+
+name: core-cms Update (Kundenprojekt)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Zielversion, z. B. v0.20.0. Leer = neuester Release."
+        type: string
+        default: ""
+      base:
+        description: "Zielbranch des PRs"
+        type: string
+        default: dev
+      node-version:
+        type: string
+        default: "22"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CORE_REPO: wnt-it/core-cms
+      BASE: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+
+      - name: Versionen vergleichen
+        id: v
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          spec=$(jq -r '.dependencies["core-cms"] // empty' package.json)
+          if [ -z "$spec" ]; then echo "Projekt nutzt core-cms nicht."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          current="${spec##*#}"
+          if [ -n "$WANTED" ]; then target="$WANTED"; else
+            target=$(gh api "repos/$CORE_REPO/releases/latest" --jq .tag_name)
+          fi
+          if ! [[ "$target" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Ungültige Version '$target'"; exit 1; fi
+          echo "Installiert: $current, Release: $target"
+          newest=$(printf '%s\n%s\n' "${current#v}" "${target#v}" | sort -V | tail -1)
+          if [ "$current" = "$target" ] || [ "v$newest" != "$target" ]; then
+            echo "Bereits aktuell."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          branch="core-cms/$target"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch gibt es schon, nichts zu tun."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          {
+            echo "skip=false"; echo "current=$current"; echo "target=$target"; echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.skip == 'false'
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: core-cms heben
+        if: steps.v.outputs.skip == 'false'
+        env:
+          CURRENT: ${{ steps.v.outputs.current }}
+          TARGET: ${{ steps.v.outputs.target }}
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund "core-cms@github:$CORE_REPO#$TARGET"
+          # npm schreibt die Abhängigkeit teils als "github:...#tag", teils mit git+ssh. Einheitlich setzen.
+          jq --arg s "github:$CORE_REPO#$TARGET" '.dependencies["core-cms"] = $s' package.json > package.json.tmp
+          mv package.json.tmp package.json
+          npm install --no-audit --no-fund
+
+      - name: Neue SQL-Dateien übernehmen
+        id: sql
+        if: steps.v.outputs.skip == 'false'
+        env:
+          CURRENT: ${{ steps.v.outputs.current }}
+          TARGET: ${{ steps.v.outputs.target }}
+        run: |
+          set -euo pipefail
+          files=$(gh api "repos/$CORE_REPO/compare/$CURRENT...$TARGET" \
+            --jq '.files[] | select(.filename | test("^sql/.*\\.sql$")) | select(.status != "removed") | "\(.status) \(.filename)"' || true)
+          : > /tmp/sql.md
+          if [ -z "$files" ]; then echo "Keine neuen SQL-Dateien." | tee /tmp/sql.md; exit 0; fi
+          stamp=$(date -u +%Y%m%d%H%M)
+          n=0
+          while read -r status path; do
+            name=$(basename "$path")
+            line="- \`$path\` ($status)"
+            [ "$status" != "added" ] && line="$line, schon vorhandene Datei wurde geändert: Änderung prüfen, nicht automatisch kopiert"
+            if [ "$status" = "added" ] && [ -d supabase/migrations ]; then
+              n=$((n+1))
+              dest="supabase/migrations/${stamp}$(printf '%02d' "$n")_core_cms_${name//./_}"
+              dest="${dest%_sql}.sql"
+              cp "node_modules/core-cms/$path" "$dest"
+              line="$line, abgelegt als \`$dest\`"
+            fi
+            echo "$line" >> /tmp/sql.md
+          done <<< "$files"
+          cat /tmp/sql.md
+
+      - name: Typprüfung
+        id: tsc
+        if: steps.v.outputs.skip == 'false'
+        run: |
+          set -o pipefail
+          if npx tsc --noEmit 2>&1 | tee /tmp/tsc.log; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Release-Notes sammeln
+        if: steps.v.outputs.skip == 'false'
+        env:
+          CURRENT: ${{ steps.v.outputs.current }}
+          TARGET: ${{ steps.v.outputs.target }}
+        run: |
+          set -euo pipefail
+          : > /tmp/notes.md
+          tags=$(gh api "repos/$CORE_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          for tag in $tags; do
+            newest=$(printf '%s\n%s\n' "${tag#v}" "${CURRENT#v}" | sort -V | tail -1)
+            [ "$tag" = "$CURRENT" ] && continue
+            [ "v$newest" = "$CURRENT" ] && continue
+            { echo "### $tag"; gh api "repos/$CORE_REPO/releases/tags/$tag" --jq .body; echo; } >> /tmp/notes.md
+            [ "$tag" = "$TARGET" ] && break
+          done
+
+      - name: PR nach dev öffnen
+        if: steps.v.outputs.skip == 'false'
+        env:
+          CURRENT: ${{ steps.v.outputs.current }}
+          TARGET: ${{ steps.v.outputs.target }}
+          BRANCH: ${{ steps.v.outputs.branch }}
+          TSC_OK: ${{ steps.tsc.outputs.ok }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add package.json package-lock.json
+          [ -d supabase/migrations ] && git add supabase/migrations
+          git commit -m "chore: core-cms $CURRENT -> $TARGET"
+          git push origin "$BRANCH"
+
+          if [ "$TSC_OK" = "true" ]; then tsc="✅ Typprüfung (tsc) bestanden."; else
+            tsc=$(printf '❌ **Typprüfung fehlgeschlagen.** Das Projekt braucht Anpassungen.\n\n```\n%s\n```' "$(tail -60 /tmp/tsc.log)")
+          fi
+          {
+            echo "Automatischer Vorschlag nach einem core-cms-Release. **Nichts wird automatisch gemergt.**"
+            echo
+            echo "**$CURRENT → $TARGET**"
+            echo
+            echo "$tsc"
+            echo
+            echo "## SQL"
+            echo "Nur kopiert, **nicht ausgeführt**. Vorschau und live teilen sich die Datenbank: abwärtsverträgliche Dateien vor dem Test der Vorschau in Supabase ausführen, Rechte-Entzug erst nach dem Live-Gang (siehe erste Zeile der Datei)."
+            echo
+            cat /tmp/sql.md
+            echo
+            echo "## Prüfen"
+            echo "- [ ] SQL in Supabase ausgeführt (falls oben welche steht)"
+            echo "- [ ] Vercel-Vorschau dieses Branches angesehen (Admin, Formulare, Pop-up, Cookie-Banner)"
+            echo "- [ ] Nach dev mergen, danach PR dev → live mit Freigabe"
+            echo
+            echo "## Release-Notes"
+            cat /tmp/notes.md
+          } > /tmp/body.md
+          gh pr create --base "$BASE" --head "$BRANCH" --title "core-cms $TARGET" --body-file /tmp/body.md
+
+          if [ "$TSC_OK" != "true" ]; then echo "::error::Typprüfung fehlgeschlagen, PR trotzdem geöffnet."; exit 1; fi

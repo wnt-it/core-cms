@@ -131,4 +131,7 @@ try {
 git("fetch", "--tags", "origin");
 if (git("rev-list", "-n", "1", tag) !== sha) fail([`${tag} zeigt nicht auf den Release-Commit ${sha}.`]);
 
-console.log(`\nFertig: ${tag} auf ${sha.slice(0, 7)}. Rollout: scripts\\update-core-cms.ps1 -Version ${tag} -Projects <projekt>`);
+console.log(
+  `\nFertig: ${tag} auf ${sha.slice(0, 7)}. Rollout: Die Kundenrepos bekommen beim nächsten Lauf von "core-cms Update" ` +
+    `(täglich, oder sofort per "Run workflow" in GitHub Actions) einen PR nach dev. Lokal: scripts\\update-core-cms.ps1 -Version ${tag} -Projects <projekt>`,
+);
