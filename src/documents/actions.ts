@@ -100,6 +100,67 @@ export async function prepareDocumentUpload(input: {
   return { success: true, ticket: { bucket: DOCUMENTS_BUCKET, path, token: signed.token, mime: input.mime } };
 }
 
+/** Bucket der Mediathek (wie MediaLibraryModal). */
+const MEDIA_BUCKET = "images";
+
+/**
+ * Wie prepareDocumentUpload, aber mit einer Datei aus der Mediathek statt eines Uploads. Die Datei wird in den
+ * privaten Speicherbereich kopiert: Das Dokument hängt danach nicht mehr an der Mediathek (Löschen oder Verschieben
+ * dort bricht den Link nicht). Angenommen werden nur Einträge aus media_files, keine beliebigen Adressen.
+ * Danach wie beim Upload createDocument bzw. replaceDocumentFile mit dem zurückgegebenen Pfad aufrufen.
+ */
+export async function prepareDocumentFromMedia(input: {
+  documentId?: string;
+  slug?: string;
+  mediaUrl: string;
+}): Promise<DocumentActionResult<{ path: string; name: string }>> {
+  const auth = await getAdminSession();
+  if (!auth) return { success: false, error: NOT_LOGGED_IN };
+  const { supabase } = auth;
+
+  const url = String(input.mediaUrl ?? "");
+  if (!url || url.length > 2000) return { success: false, field: "file", error: "Bitte wähle eine Datei aus der Mediathek." };
+  const { data: media, error: mediaError } = await supabase
+    .from("media_files")
+    .select("storage_path, display_name, mime_type, size")
+    .eq("url", url)
+    .limit(1)
+    .maybeSingle();
+  if (mediaError) return { success: false, error: dbErrorMessage(mediaError, "Lesen der Mediathek") };
+  if (!media?.storage_path) return { success: false, field: "file", error: "Diese Datei steht nicht (mehr) in der Mediathek." };
+
+  const name = String(media.display_name || media.storage_path.split("/").pop() || "Datei");
+  const fromType = isDocumentMime(media.mime_type) ? media.mime_type : null;
+  const ext = String(media.storage_path).toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  const mime: DocumentMime | null = fromType ?? (ext === "pdf" ? "application/pdf" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : null);
+  if (!mime) return { success: false, field: "file", error: "Aus der Mediathek gehen nur PDF, JPG und PNG." };
+  if (Number(media.size) > DOCUMENT_MAX_BYTES) return { success: false, field: "file", error: `Die Datei ist zu groß (höchstens ${DOCUMENT_MAX_BYTES / 1024 / 1024} MB).` };
+
+  let slug: string;
+  if (input.documentId) {
+    const doc = await loadDocument(supabase, input.documentId);
+    if (isFail(doc)) return doc;
+    slug = doc.slug;
+  } else {
+    slug = String(input.slug ?? "").trim();
+    if (!isValidDocumentSlug(slug)) {
+      return { success: false, field: "slug", error: "Der Kurzname darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten (ohne Umlaute, nicht mit Bindestrich beginnen oder enden)." };
+    }
+    const { data, error } = await supabase.from(DOCUMENTS_TABLE).select("id").eq("slug", slug).maybeSingle();
+    if (error) return tableError(error, "Prüfen des Kurznamens");
+    if (data) return { success: false, field: "slug", error: "Diesen Kurznamen gibt es schon. Bitte wähle einen anderen." };
+  }
+
+  const path = documentStoragePath(crypto.randomUUID(), slug, mime);
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).copy(media.storage_path, path, { destinationBucket: DOCUMENTS_BUCKET });
+  if (error) {
+    console.error("[core-cms/dokumente] Kopieren aus der Mediathek fehlgeschlagen", error);
+    if (/bucket not found/i.test(error.message ?? "")) return { success: false, error: MISSING_TABLE };
+    return { success: false, field: "file", error: "Die Datei konnte nicht aus der Mediathek übernommen werden. Bitte versuche es noch einmal." };
+  }
+  return { success: true, path, name };
+}
+
 /** Prüft die hochgeladene Datei: Pfad passt zum Kurznamen, echter Typ am Inhalt, Größe. Gibt Typ und Größe zurück. */
 async function verifyUpload(supabase: ServerSupabase, path: string, slug: string): Promise<{ mime: DocumentMime; size: number } | Fail> {
   const m = path.match(/^([0-9a-f-]{36})\/([a-z0-9-]+)\.(pdf|jpg|png)$/);

@@ -527,7 +527,7 @@ Dateien mit festem Link unter der Adresse der Website, z. B. für Flyer, QR-Code
 
 Die Admin-Seite `/admin/dokumente` (Gruppe „Inhalte“) erscheint mit dem Update automatisch. Fehlt die Route, zeigt sie einen Hinweis (`withCoreCms` setzt dafür `env.CORE_CMS_DOKUMENTE_ROUTE`); der Build bricht nicht ab. Liegt `/dokumente` im `matcher` der `proxy.ts`, ist das unschädlich, besser ist ein Matcher nur für `/admin`.
 
-**Admin:** Hochladen (PDF, JPG, PNG, höchstens 50 MB) mit Titel und Kurzname, Datei austauschen (Link bleibt), online/offline, im Browser öffnen oder als Datei speichern, Link kopieren, QR-Code als SVG (Druck) oder PNG. Der Kurzname ist nach dem Anlegen fest, damit gedruckte Links stimmen.
+**Admin:** Hochladen (PDF, JPG, PNG, höchstens 50 MB) oder Auswahl aus der Mediathek (wird in den privaten Bucket kopiert, das Dokument hängt danach nicht mehr an der Mediathek) mit Titel und Kurzname, Datei austauschen (Link bleibt), online/offline, im Browser öffnen oder als Datei speichern, Link kopieren, QR-Code als SVG (Druck) oder PNG. Der Kurzname ist nach dem Anlegen fest, damit gedruckte Links stimmen.
 
 **Sicherheit:**
 

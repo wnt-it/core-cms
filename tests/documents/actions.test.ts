@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls: { removed: string[][]; inserted: unknown[]; loggedIn: boolean; bytes: Uint8Array; total: number } = {
+const calls: { removed: string[][]; inserted: unknown[]; loggedIn: boolean; bytes: Uint8Array; total: number; media: Record<string, unknown> | null; copies: unknown[][] } = {
+  media: null,
+  copies: [],
   removed: [],
   inserted: [],
   loggedIn: true,
@@ -16,11 +18,12 @@ vi.mock("../../src/auth/session", () => ({
       ? {
           user: { id: "u" },
           supabase: {
-            from: () => {
+            from: (table: string) => {
               const q = {
                 select: () => q,
                 eq: () => q,
-                maybeSingle: async () => ({ data: null, error: null }),
+                limit: () => q,
+                maybeSingle: async () => ({ data: table === "media_files" ? calls.media : null, error: null }),
                 insert: (v: unknown) => {
                   calls.inserted.push(v);
                   return { select: () => ({ single: async () => ({ data: { id: "neu" }, error: null }) }) };
@@ -30,6 +33,10 @@ vi.mock("../../src/auth/session", () => ({
             },
             storage: {
               from: () => ({
+                copy: async (...args: unknown[]) => {
+                  calls.copies.push(args);
+                  return { data: { path: "x" }, error: null };
+                },
                 createSignedUploadUrl: async (path: string) => ({ data: { token: "tok", path }, error: null }),
                 createSignedUrl: async () => ({ data: { signedUrl: "https://x.supabase.co/sign" }, error: null }),
                 remove: async (paths: string[]) => {
@@ -43,7 +50,7 @@ vi.mock("../../src/auth/session", () => ({
       : null,
 }));
 
-import { createDocument, prepareDocumentUpload } from "../../src/documents/actions";
+import { createDocument, prepareDocumentFromMedia, prepareDocumentUpload } from "../../src/documents/actions";
 
 const PATH = "0b6f3c1e-1111-4222-8333-944455556666/infoflyer.pdf";
 
@@ -51,6 +58,8 @@ beforeEach(() => {
   calls.removed = [];
   calls.inserted = [];
   calls.loggedIn = true;
+  calls.media = null;
+  calls.copies = [];
   calls.bytes = new TextEncoder().encode("%PDF-1.7\n");
   calls.total = 5000;
   vi.stubGlobal(
@@ -96,5 +105,20 @@ describe("Dokumente im Admin", () => {
     }
     expect(fetch).not.toHaveBeenCalled();
     expect(calls.removed).toEqual([]);
+  });
+
+  it("übernimmt nur PDF/JPG/PNG aus der Mediathek und kopiert in den privaten Speicher", async () => {
+    calls.media = null;
+    expect(await prepareDocumentFromMedia({ slug: "flyer", mediaUrl: "https://evil.example/x.pdf" })).toMatchObject({ success: false, field: "file" });
+    calls.media = { storage_path: "ordner/logo.svg", display_name: "logo.svg", mime_type: "image/svg+xml", size: 100 };
+    expect(await prepareDocumentFromMedia({ slug: "flyer", mediaUrl: "u" })).toMatchObject({ success: false, field: "file" });
+    expect(calls.copies).toEqual([]);
+    calls.media = { storage_path: "dokumente/windpark-infoflyer.pdf", display_name: "windpark-infoflyer.pdf", mime_type: "application/pdf", size: 1000 };
+    const ok = await prepareDocumentFromMedia({ slug: "flyer", mediaUrl: "u" });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.path).toMatch(/^[0-9a-f-]{36}\/flyer\.pdf$/);
+      expect(calls.copies[0]).toEqual(["dokumente/windpark-infoflyer.pdf", ok.path, { destinationBucket: "dokumente" }]);
+    }
   });
 });

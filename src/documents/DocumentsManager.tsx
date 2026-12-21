@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Copy, Download, ExternalLink, FileText, Image as ImageIcon, MoreHorizontal, Plus, QrCode, Upload } from "lucide-react";
+import { Copy, Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, MoreHorizontal, Plus, QrCode, Upload, X } from "lucide-react";
+import MediaLibraryModal from "../media/MediaLibraryModal";
 import { createClient } from "../supabase/client";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Badge, Button, Card, EmptyState, Field, Input, SwitchRow, Switch, TableCard, SearchInput } from "../ui/components";
@@ -17,6 +18,7 @@ import {
   createDocument,
   deleteDocument,
   discardDocumentUpload,
+  prepareDocumentFromMedia,
   prepareDocumentUpload,
   replaceDocumentFile,
   updateDocument,
@@ -123,6 +125,9 @@ function Dialog({ open, title, onClose, children, footer }: { open: boolean; tit
 
 function NewDocumentForm({ origin, onDone, onCancel }: { origin: string; onDone: () => void; onCancel: () => void }) {
   const [file, setFile] = useState<File | null>(null);
+  const [media, setMedia] = useState<{ url: string; name: string } | null>(null);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -134,24 +139,41 @@ function NewDocumentForm({ origin, onDone, onCancel }: { origin: string; onDone:
     if (!slugTouched) setSlug(slugifyDocument(text));
   };
 
+  const titleFromName = (name: string) => {
+    if (title) return;
+    const base = name.replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ").trim();
+    setTitle(base);
+    suggest(base);
+  };
+
   const onFile = (f: File | null) => {
     setError(null);
     setFile(f);
     if (!f) return;
+    setMedia(null);
     const problem = checkFile(f);
     if (problem) setError({ field: "file", text: problem });
-    if (!title) {
-      const base = f.name.replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ").trim();
-      setTitle(base);
-      suggest(base);
-    }
+    titleFromName(f.name);
+  };
+
+  const onMedia = (selected: string | string[]) => {
+    const url = Array.isArray(selected) ? selected[0] : selected;
+    setMediaOpen(false);
+    if (!url) return;
+    setError(null);
+    const name = decodeURIComponent(url.split("?")[0].split("/").pop() ?? "Datei");
+    if (!documentMimeFromFile({ name, type: "" })) return setError({ field: "file", text: "Aus der Mediathek gehen nur PDF, JPG und PNG." });
+    setFile(null);
+    if (fileInput.current) fileInput.current.value = "";
+    setMedia({ url, name });
+    titleFromName(name);
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!file) return setError({ field: "file", text: "Bitte wähle eine Datei." });
-    const problem = checkFile(file);
+    if (!file && !media) return setError({ field: "file", text: "Bitte wähle eine Datei." });
+    const problem = file ? checkFile(file) : null;
     if (problem) return setError({ field: "file", text: problem });
     if (!title.trim()) return setError({ field: "title", text: "Bitte gib einen Titel ein." });
     if (!isValidDocumentSlug(slug)) {
@@ -160,15 +182,24 @@ function NewDocumentForm({ origin, onDone, onCancel }: { origin: string; onDone:
 
     setBusy("Wird vorbereitet …");
     try {
-      const prepared = await prepareDocumentUpload({ slug, size: file.size, mime: documentMimeFromFile(file)! });
-      if (!prepared.success) return setError({ field: prepared.field, text: prepared.error });
-      setBusy("Wird hochgeladen …");
-      const uploadError = await uploadFile(prepared.ticket, file);
-      if (uploadError) return setError({ field: "file", text: uploadError });
+      let path: string;
+      if (media) {
+        setBusy("Wird aus der Mediathek übernommen …");
+        const copied = await prepareDocumentFromMedia({ slug, mediaUrl: media.url });
+        if (!copied.success) return setError({ field: copied.field, text: copied.error });
+        path = copied.path;
+      } else {
+        const prepared = await prepareDocumentUpload({ slug, size: file!.size, mime: documentMimeFromFile(file!)! });
+        if (!prepared.success) return setError({ field: prepared.field, text: prepared.error });
+        setBusy("Wird hochgeladen …");
+        const uploadError = await uploadFile(prepared.ticket, file!);
+        if (uploadError) return setError({ field: "file", text: uploadError });
+        path = prepared.ticket.path;
+      }
       setBusy("Wird geprüft …");
-      const created = await createDocument({ slug, title, path: prepared.ticket.path, asDownload, active: true });
+      const created = await createDocument({ slug, title, path, asDownload, active: true });
       if (!created.success) {
-        await discardDocumentUpload(prepared.ticket.path);
+        await discardDocumentUpload(path);
         return setError({ field: created.field, text: created.error });
       }
       toast.success("Dokument ist online.");
@@ -184,16 +215,45 @@ function NewDocumentForm({ origin, onDone, onCancel }: { origin: string; onDone:
   return (
     <Card>
       <form onSubmit={submit} className="space-y-5" noValidate>
-        <Field label="Datei" hint={`PDF, JPG oder PNG, höchstens ${DOCUMENT_MAX_BYTES / 1024 / 1024} MB.`} error={error?.field === "file" ? error.text : undefined}>
+        <Field as="div" label="Datei" hint={`PDF, JPG oder PNG, höchstens ${DOCUMENT_MAX_BYTES / 1024 / 1024} MB. Hochladen oder aus der Mediathek wählen.`} error={error?.field === "file" ? error.text : undefined}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => fileInput.current?.click()} disabled={!!busy}>
+              <Upload size={14} /> Datei hochladen
+            </Button>
+            <Button size="sm" onClick={() => setMediaOpen(true)} disabled={!!busy}>
+              <FolderOpen size={14} /> Aus der Mediathek
+            </Button>
+            {(file || media) && (
+              <span className="inline-flex min-w-0 items-center gap-1 text-[13px] text-[#334155]">
+                <span className="truncate">{file ? file.name : media!.name}</span>
+                {media && <span className="shrink-0 text-[#94A3B8]">(Mediathek)</span>}
+                <button
+                  type="button"
+                  className="shrink-0 rounded p-0.5 text-[#94A3B8] hover:text-[#0F172A]"
+                  aria-label="Auswahl entfernen"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setFile(null);
+                    setMedia(null);
+                    if (fileInput.current) fileInput.current.value = "";
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </span>
+            )}
+          </div>
           <input
+            ref={fileInput}
             type="file"
             accept={DOCUMENT_ACCEPT}
             onChange={(e) => onFile(e.target.files?.[0] ?? null)}
             disabled={!!busy}
-            aria-invalid={error?.field === "file"}
-            className="block w-full text-[14px] text-[#334155] file:mr-3 file:h-10 file:cursor-pointer file:rounded-lg file:border file:border-[#E2E8F0] file:bg-white file:px-4 file:text-[14px] file:font-medium file:text-[#0F172A] hover:file:bg-[#FAFAFC]"
+            aria-label="Datei hochladen"
+            className="hidden"
           />
         </Field>
+        <MediaLibraryModal isOpen={mediaOpen} onClose={() => setMediaOpen(false)} onSelect={onMedia} />
         <Field label="Titel" hint="Nur für dich im Admin, z. B. „Infoflyer Windpark 2027“." error={error?.field === "title" ? error.text : undefined}>
           <Input
             value={title}
@@ -346,6 +406,7 @@ export default function DocumentsManager({ documents, origin }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<SiteDocument | null>(null);
+  const [mediaReplace, setMediaReplace] = useState<SiteDocument | null>(null);
 
   const refresh = () => router.refresh();
 
@@ -384,6 +445,30 @@ export default function DocumentsManager({ documents, origin }: Props) {
       const res = await replaceDocumentFile({ documentId: doc.id, path: prepared.ticket.path });
       if (!res.success) {
         await discardDocumentUpload(prepared.ticket.path);
+        return void toast.error(res.error);
+      }
+      toast.success("Datei ausgetauscht. Der Link bleibt gleich, nach spätestens einer Minute ist überall die neue Datei zu sehen.");
+      refresh();
+    } catch (err) {
+      console.error(err);
+      toast.error("Etwas ist schiefgelaufen. Bitte versuche es noch einmal.");
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const onReplaceMedia = async (selected: string | string[]) => {
+    const doc = mediaReplace;
+    setMediaReplace(null);
+    const url = Array.isArray(selected) ? selected[0] : selected;
+    if (!doc || !url) return;
+    setPendingId(doc.id);
+    try {
+      const copied = await prepareDocumentFromMedia({ documentId: doc.id, mediaUrl: url });
+      if (!copied.success) return void toast.error(copied.error);
+      const res = await replaceDocumentFile({ documentId: doc.id, path: copied.path });
+      if (!res.success) {
+        await discardDocumentUpload(copied.path);
         return void toast.error(res.error);
       }
       toast.success("Datei ausgetauscht. Der Link bleibt gleich, nach spätestens einer Minute ist überall die neue Datei zu sehen.");
@@ -482,10 +567,12 @@ export default function DocumentsManager({ documents, origin }: Props) {
                     <Menu
                       label={`Aktionen für ${doc.title}`}
                       align="end"
+                      width={250}
                       triggerClassName={iconButtonClass}
                       trigger={() => <MoreHorizontal size={16} />}
                       items={[
                         { label: <span className="inline-flex items-center gap-2"><Upload size={14} /> Datei austauschen</span>, onSelect: () => startReplace(doc), disabled: busy },
+                        { label: <span className="inline-flex items-center gap-2"><FolderOpen size={14} /> Aus der Mediathek austauschen</span>, onSelect: () => setMediaReplace(doc), disabled: busy },
                         { label: "Bearbeiten", onSelect: () => setEditDoc(doc) },
                         { label: "Löschen", onSelect: () => setDeleteDoc(doc), danger: true },
                       ]}
@@ -498,6 +585,7 @@ export default function DocumentsManager({ documents, origin }: Props) {
         )}
       </TableCard>
 
+      <MediaLibraryModal isOpen={!!mediaReplace} onClose={() => setMediaReplace(null)} onSelect={onReplaceMedia} />
       <QrDialog doc={qrDoc} url={qrDoc ? documentUrl(origin, qrDoc.slug) : ""} onClose={() => setQrDoc(null)} />
       <EditDialog
         doc={editDoc}
