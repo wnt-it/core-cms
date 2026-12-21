@@ -1,0 +1,59 @@
+# Release von core-cms per Knopf: GitHub, Actions, „core-cms Release“, „Run workflow“ (Branch dev).
+#
+# Führt genau `npm run release` aus (scripts/release.mjs): Version aus dem obersten Eintrag in
+# src/admin/changelog.ts, Typprüfung, Release-Commit, Tag und GitHub-Release. Nie von Hand taggen.
+# Mit „Nur prüfen“ läuft `npm run release -- --dry-run` (ändert nichts, zeigt Version und Release-Notes).
+#
+# Danach holen sich die Kundenprojekte die neue Version über „core-cms Update“ (täglich oder per Knopf).
+
+name: core-cms Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Nur prüfen (nichts veröffentlichen)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: core-cms-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Abhängigkeiten
+        run: npm ci --no-audit --no-fund
+
+      - name: Git-Absender
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            npm run release -- --dry-run
+          else
+            npm run release
+          fi
