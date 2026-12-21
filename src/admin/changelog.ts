@@ -16,7 +16,6 @@ export interface ChangelogEntry {
 
 /** Neueste Version zuerst. */
 export const CORE_CHANGELOG: ChangelogEntry[] = [
-  // ENTWURF (noch kein Release): Öffentliche Dokumente. Vor dem Release Texte freigeben lassen.
   {
     version: "0.20.0",
     date: "2026-12-21",
