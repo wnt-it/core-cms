@@ -541,7 +541,8 @@ export default function DocumentsManager({ documents, origin }: Props) {
                   </span>
                   <div className="min-w-0 flex-1 basis-[240px]">
                     <p className="truncate font-medium">{doc.title}</p>
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 text-[13px] text-[#64748B] hover:text-[#0F172A] hover:underline">
+                    {/* Öffnen auf der Adresse, unter der der Admin läuft (Vorschau testbar); Kopieren und QR-Code nutzen die Live-Adresse */}
+                    <a href={`${DOCUMENTS_PATH}/${doc.slug}`} title="Auf dieser Seite öffnen" target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 text-[13px] text-[#64748B] hover:text-[#0F172A] hover:underline">
                       <span className="truncate">{url.replace(/^https?:\/\//, "")}</span>
                       <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
                     </a>
