@@ -72,7 +72,7 @@ entfällt Punkt 2 komplett — npm kopiert das Package dann als echten Unterordn
 
 ## Datenbank eines neuen Projekts (ab v0.14.0)
 
-Neues Supabase-Projekt: einmal `sql/0.14.0_basis.sql` im SQL-Editor ausführen (Einstellungen, SMTP, Mediathek mit Bucket `images`, Posteingang, jeweils mit Rechten und Zugriffsregeln), danach die übrigen Dateien in `sql/` der Versionsreihe nach (`0.9.0_site_popup`, `0.12.0_site_popup_options`, `0.12.0_legal_documents`, bei Bedarf `0.14.0_consent`, dann `0.15.0_posteingang`, `0.16.0_haertung`, `0.17.0_empfaenger_je_formular` und `0.18.0_smtp_zertifikat`). Bestehende Projekte haben diese Tabellen schon. Danach in Supabase unter Authentication die Registrierung neuer Benutzer ausschalten und den Admin-Benutzer von Hand anlegen.
+Neues Supabase-Projekt: einmal `sql/0.14.0_basis.sql` im SQL-Editor ausführen (Einstellungen, SMTP, Mediathek mit Bucket `images`, Posteingang, jeweils mit Rechten und Zugriffsregeln), danach die übrigen Dateien in `sql/` der Versionsreihe nach (`0.9.0_site_popup`, `0.12.0_site_popup_options`, `0.12.0_legal_documents`, bei Bedarf `0.14.0_consent`, dann `0.15.0_posteingang`, `0.16.0_haertung`, `0.17.0_empfaenger_je_formular`, `0.18.0_smtp_zertifikat`, `0.19.0_microsoft_365` und `0.20.0_dokumente`). Bestehende Projekte haben diese Tabellen schon. Danach in Supabase unter Authentication die Registrierung neuer Benutzer ausschalten und den Admin-Benutzer von Hand anlegen.
 
 ### Datenbank-Änderungen bei Live-Seiten (verbindlich)
 
@@ -510,6 +510,32 @@ Rechte und Beschränkungen in Exchange wirken oft erst **nach 30 Minuten bis 2 S
 - **Tabellen** werden aus der Schnittstellen-Beschreibung (OpenAPI, Service-Role-Schlüssel) ermittelt, neue Tabellen sind also beim nächsten Export dabei. Nie enthalten: `email_settings` und Tabellen, deren Name secret, token, credential, password oder smtp enthält (`src/export/discover.ts`).
 - **Medien**: alle Buckets, rekursiv. Die Dateien werden mit kurzlebigen Adressen direkt aus dem Browser geladen und dort gezippt (Chrome/Edge schreiben direkt in die Datei, andere Browser sammeln im Arbeitsspeicher, Grenze 1,5 GB).
 - Braucht `SUPABASE_SERVICE_ROLE_KEY`. Eine eigene Backup-Seite im Projekt (`.../admin/.../backup/page.tsx`) samt Menüeintrag löschen.
+
+## Öffentliche Dokumente (ab v0.20.0)
+
+Dateien mit festem Link unter der Adresse der Website, z. B. für Flyer, QR-Codes und Drucksachen: `https://<domain>/dokumente/<kurzname>`. Die Datei liegt im privaten Supabase-Bucket `dokumente`, die Website reicht sie durch. Besucher sehen nie eine Supabase-Adresse.
+
+**Einrichtung je Projekt (einmalig):**
+
+1. `sql/0.20.0_dokumente.sql` im SQL-Editor ausführen (vor oder nach dem Update, entzieht keine Rechte).
+2. Route anlegen:
+   ```ts
+   // src/app/dokumente/[slug]/route.ts
+   export { GET, HEAD } from "core-cms/src/documents/route";
+   ```
+3. `SUPABASE_SERVICE_ROLE_KEY` muss gesetzt sein (ist ohnehin Pflicht). Optional `NEXT_PUBLIC_SITE_URL`, wenn Links und QR-Codes nicht die Vercel-Produktions-Domain (`VERCEL_PROJECT_PRODUCTION_URL`) nutzen sollen.
+
+Die Admin-Seite `/admin/dokumente` (Gruppe „Inhalte“) erscheint mit dem Update automatisch. Fehlt die Route, zeigt sie einen Hinweis (`withCoreCms` setzt dafür `env.CORE_CMS_DOKUMENTE_ROUTE`); der Build bricht nicht ab. Liegt `/dokumente` im `matcher` der `proxy.ts`, ist das unschädlich, besser ist ein Matcher nur für `/admin`.
+
+**Admin:** Hochladen (PDF, JPG, PNG, höchstens 50 MB) oder Auswahl aus der Mediathek (wird in den privaten Bucket kopiert, das Dokument hängt danach nicht mehr an der Mediathek) mit Titel und Kurzname, Datei austauschen (Link bleibt), online/offline, im Browser öffnen oder als Datei speichern, Link kopieren, QR-Code als SVG (Druck) oder PNG. Der Kurzname ist nach dem Anlegen fest, damit gedruckte Links stimmen.
+
+**Sicherheit:**
+
+- `site_documents` nur für `authenticated` und `service_role`, kein Zugriff für `anon` (auch keine Liste der Kurznamen). Bucket privat, nur PDF/JPG/PNG, 50 MB; Hochladen, Lesen, Löschen nur für angemeldete Admins.
+- Hochladen über einmalige Upload-Adressen für einen vom Server festgelegten Pfad (`<uuid>/<kurzname>.<endung>`, nie überschrieben). Danach prüft der Server Größe und echten Typ an den ersten Bytes; getarnte Dateien werden gelöscht. Kein SVG/HTML, weil die Dateien unter der Domain der Website laufen.
+- Die Route prüft den Kurznamen streng vor der Datenbankabfrage, liefert nur eingeschaltete Dokumente (sonst 404), setzt `Content-Type` aus der Datenbank, `X-Content-Type-Options: nosniff`, Dateinamen nur aus Kurzname und Endung, für Bilder `Content-Security-Policy: … sandbox`. Keine Cookies, keine Sitzung.
+
+**Caching:** Die Datei wird gestreamt (keine 4,5-MB-Grenze bei Vercel). `Cache-Control: public, max-age=0, must-revalidate` mit `ETag` (Browser fragen nach, meist 304) und `CDN-Cache-Control: public, max-age=60`: Ein Austausch ist nach spätestens einer Minute überall sichtbar. `/dokumente/infoflyer.pdf` funktioniert auch, Großschreibung wird auf den richtigen Link umgeleitet.
 
 ## Pop-up (ab v0.9.0)
 

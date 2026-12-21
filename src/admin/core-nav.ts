@@ -2,7 +2,7 @@
 // Slug, Name, Symbol und Gruppe. Die Seiten-Komponenten hängt core-pages.tsx (Server) an,
 // damit Server-Code, Changelog und Vorlagen nicht im Browser-Bundle landen.
 
-import { FileText, Inbox, Megaphone, Package, ScrollText, Settings, ShieldCheck, UserCircle } from "lucide-react";
+import { FileDown, FileText, Inbox, Megaphone, Package, ScrollText, Settings, ShieldCheck, UserCircle } from "lucide-react";
 import type { ComponentType } from "react";
 
 export interface CoreAdminNavEntry {
@@ -22,6 +22,7 @@ export interface CoreAdminNavEntry {
 
 export const coreAdminNav: CoreAdminNavEntry[] = [
   { slug: "posteingang", label: "Posteingang", icon: Inbox, group: "system", top: true },
+  { slug: "dokumente", label: "Dokumente", icon: FileDown, group: "content" },
   { slug: "einstellungen", label: "Einstellungen", icon: Settings, group: "system" },
   { slug: "popup", label: "Pop-up", icon: Megaphone, group: "system" },
   { slug: "datenschutz", label: "Datenschutzerklärung", icon: ScrollText, group: "system" },

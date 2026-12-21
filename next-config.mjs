@@ -38,7 +38,7 @@ const SUPABASE_PATTERN = {
  * keine eigene Route anlegen, sonst würde sie vor dem Catch-all gewinnen und die Core-Seite verdrängen.
  * Datenschutzerklärung und Impressum fehlen hier bewusst: dafür ist eine eigene Seite mit Vorlage erlaubt (README).
  */
-export const CORE_ONLY_ADMIN_SLUGS = ['posteingang', 'einstellungen', 'popup', 'einwilligungen', 'konto', 'version']
+export const CORE_ONLY_ADMIN_SLUGS = ['posteingang', 'dokumente', 'einstellungen', 'popup', 'einwilligungen', 'konto', 'version']
 
 /**
  * Frühere Adressen von Core-Seiten (wie RETIRED_ADMIN_PATHS in src/admin/core-pages.tsx). withCoreCms leitet sie
@@ -244,6 +244,38 @@ function assertPopupIntegration() {
   }
 }
 
+/**
+ * Sucht die Route für öffentliche Dokumente (/dokumente/[slug]/route.ts, ab v0.20.0), auch in Routengruppen.
+ * Fehlt sie, zeigt der Admin unter „Dokumente“ einen Hinweis (kein Abbruch: Projekte ohne Dokumente laufen weiter).
+ * @param {string} [root] Projektordner (Standard: aktueller Ordner)
+ * @returns {string | null} Pfad der Datei oder null
+ */
+export function findDocumentsRoute(root = process.cwd()) {
+  let found = null
+  const walk = (dir, segments) => {
+    if (found) return
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name.startsWith('_') || segments.length > 2) continue
+        const seg = routeSegment(entry.name)
+        walk(full, seg ? [...segments, seg] : segments)
+      } else if (/^route\.(ts|js|mjs)$/.test(entry.name) && segments.length === 2 && segments[0] === 'dokumente' && segments[1] === '[slug]') {
+        found = path.relative(root, full)
+        return
+      }
+    }
+  }
+  for (const appDir of ['app', path.join('src', 'app')]) walk(path.join(root, appDir), [])
+  return found
+}
+
 /** @param {{ protocol?: string, hostname: string, port?: string, pathname?: string, search?: string }} p */
 function patternKey(p) {
   return [p.protocol ?? '', p.hostname, p.port ?? '', p.pathname ?? '', p.search ?? ''].join('|')
@@ -260,6 +292,7 @@ function patternKey(p) {
  * - redirects: alte Adressen von Core-Seiten (RETIRED_ADMIN_SLUGS) zuerst, danach die des Projekts.
  * - Bricht ab, wenn das Projekt ein eigenes Favicon festlegt (findBrandingOverrides).
  * - Bricht ab, wenn ein Projekt mit Admin das Pop-up nicht über <SitePopupHost /> einbindet (findPopupIntegration).
+ * - env.CORE_CMS_DOKUMENTE_ROUTE: "1"/"0", ob die Route für öffentliche Dokumente eingebunden ist (Hinweis im Admin).
  * - Alles andere (redirects, rewrites, headers, dangerouslyAllowSVG …) wird
  *   unverändert durchgereicht.
  *
@@ -290,6 +323,7 @@ export function withCoreCms(userConfig = {}) {
 
   return {
     ...userConfig,
+    env: { ...(userConfig.env ?? {}), CORE_CMS_DOKUMENTE_ROUTE: findDocumentsRoute() ? '1' : '0' },
     async redirects() {
       return [...coreRedirects, ...(userRedirects ? await userRedirects() : [])]
     },
