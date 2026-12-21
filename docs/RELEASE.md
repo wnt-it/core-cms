@@ -6,6 +6,8 @@
 2. `npm run release -- --dry-run`, Changelog freigeben lassen.
 3. `npm run release`. Das Skript setzt Version, Commit, Tag und GitHub-Release. **Nie von Hand taggen.**
 
+Ohne lokalen Rechner: GitHub, Actions, „core-cms Release“, „Run workflow“ auf `dev` ([.github/workflows/release.yml](../.github/workflows/release.yml)). Mit Haken „Nur prüfen“ wie `--dry-run`, ohne Haken der echte Release.
+
 ## 2. Rollout in die Kundenprojekte (automatisch als PR)
 
 Jedes Kundenprojekt hat `.github/workflows/core-cms-update.yml` (Vorlage: [vorlagen/core-cms-update.yml](vorlagen/core-cms-update.yml)).
