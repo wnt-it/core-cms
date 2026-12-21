@@ -21,7 +21,7 @@ export const CORE_CHANGELOG: ChangelogEntry[] = [
     version: "0.20.0",
     date: "2026-12-21",
     changes: [
-      { type: "feature", text: "Neu unter „Dokumente“: Lade PDFs oder Bilder hoch, zum Beispiel einen Flyer, und gib ihnen einen festen Kurznamen. Sie sind dann unter deiner eigenen Website-Adresse erreichbar, etwa deine-website.de/dokumente/infoflyer. Die Adresse von Supabase sieht niemand mehr." },
+      { type: "feature", text: "Neu unter „Dokumente“: Lade PDFs oder Bilder hoch, zum Beispiel einen Flyer, und gib ihnen einen festen Kurznamen. Sie sind dann unter deiner eigenen Website-Adresse erreichbar, etwa deine-website.de/dokumente/infoflyer." },
       { type: "feature", text: "Der Link bleibt immer gleich: Tauschst du die Datei aus, zeigen gedruckte Links und QR-Codes automatisch auf die neue Fassung, nach spätestens einer Minute überall." },
       { type: "feature", text: "Zu jedem Dokument kannst du den Link kopieren und einen QR-Code herunterladen, als SVG für den Druck oder als PNG. Dokumente lassen sich offline nehmen, ohne sie zu löschen, und wahlweise im Browser öffnen oder als Datei speichern." },
       { type: "feature", text: "Statt hochzuladen kannst du auch eine Datei aus der Mediathek wählen, beim Anlegen und beim Austauschen. Das Dokument bekommt eine eigene Kopie, Änderungen in der Mediathek wirken sich also nicht auf den Link aus." },
