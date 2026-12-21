@@ -16,6 +16,19 @@ export interface ChangelogEntry {
 
 /** Neueste Version zuerst. */
 export const CORE_CHANGELOG: ChangelogEntry[] = [
+  // ENTWURF (noch kein Release): Öffentliche Dokumente. Vor dem Release Texte freigeben lassen.
+  {
+    version: "0.20.0",
+    date: "2026-12-21",
+    changes: [
+      { type: "feature", text: "Neu unter „Dokumente“: Lade PDFs oder Bilder hoch, zum Beispiel einen Flyer, und gib ihnen einen festen Kurznamen. Sie sind dann unter deiner eigenen Website-Adresse erreichbar, etwa deine-website.de/dokumente/infoflyer. Die Adresse von Supabase sieht niemand mehr." },
+      { type: "feature", text: "Der Link bleibt immer gleich: Tauschst du die Datei aus, zeigen gedruckte Links und QR-Codes automatisch auf die neue Fassung, nach spätestens einer Minute überall." },
+      { type: "feature", text: "Zu jedem Dokument kannst du den Link kopieren und einen QR-Code herunterladen, als SVG für den Druck oder als PNG. Dokumente lassen sich offline nehmen, ohne sie zu löschen, und wahlweise im Browser öffnen oder als Datei speichern." },
+      { type: "security", text: "Dokumente liegen in einem geschützten Speicher. Die Website liefert nur eingeschaltete Dokumente aus und prüft beim Hochladen, ob die Datei wirklich ein PDF, JPG oder PNG ist." },
+    ],
+    releaseNotes:
+      "**Für Entwickler:** Neue Core-Seite `/admin/dokumente` (Gruppe „Inhalte“, kommt über den Catch-all). Einmal je Projekt `sql/0.20.0_dokumente.sql` ausführen (vor oder nach dem Update, entzieht keine Rechte): Tabelle `site_documents` (nur `authenticated` und `service_role`, kein Zugriff für `anon`) und privater Bucket `dokumente` (PDF/JPG/PNG, 50 MB). Auslieferung: im Projekt einmal `src/app/dokumente/[slug]/route.ts` mit `export { GET, HEAD } from \"core-cms/src/documents/route\";` anlegen. Die Route liest über `SUPABASE_SERVICE_ROLE_KEY`, streamt die Datei (keine 4,5-MB-Grenze), setzt Typ aus der Datenbank, `nosniff`, `ETag`/304, `Cache-Control: public, max-age=0, must-revalidate` und `CDN-Cache-Control: public, max-age=60`, Bilder mit CSP `sandbox`. Ohne Route zeigt der Admin einen Hinweis (`withCoreCms` setzt `env.CORE_CMS_DOKUMENTE_ROUTE`), der Build bricht nicht ab. Links und QR-Codes nutzen `NEXT_PUBLIC_SITE_URL`/`SITE_URL`, sonst `VERCEL_PROJECT_PRODUCTION_URL`. `dokumente` ist in `CORE_ONLY_ADMIN_SLUGS`. Neue Abhängigkeit: `qrcode-generator` (MIT, ohne weitere Abhängigkeiten).",
+  },
   {
     version: "0.19.0",
     date: "2026-11-27",

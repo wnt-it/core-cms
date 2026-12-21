@@ -113,3 +113,26 @@ describe("Core-Seiten nur aus dem Core", () => {
     expect(CORE_VERSION).toBe(pkg.version);
   });
 });
+
+describe("Route für öffentliche Dokumente", () => {
+  it("findet /dokumente/[slug]/route.ts, auch in Routengruppen", async () => {
+    // @ts-expect-error reines JavaScript ohne Typen
+    const { findDocumentsRoute } = await import("../../next-config.mjs");
+    expect(findDocumentsRoute(projekt(["src/app/dokumente/[slug]/route.ts"]))).toBe(path.join("src", "app", "dokumente", "[slug]", "route.ts"));
+    expect(findDocumentsRoute(projekt(["src/app/(site)/dokumente/[slug]/route.ts"]))).not.toBeNull();
+    expect(findDocumentsRoute(projekt(["src/app/dokumente/[name]/route.ts"]))).toBeNull();
+    expect(findDocumentsRoute(projekt(["src/app/dokumente/[slug]/page.tsx"]))).toBeNull();
+    expect(findDocumentsRoute(projekt([]))).toBeNull();
+  });
+
+  it("meldet dem Admin, ob die Route fehlt", () => {
+    const root = projekt([]);
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      expect(withCoreCms({ env: { EIGENES: "x" } }).env).toEqual({ EIGENES: "x", CORE_CMS_DOKUMENTE_ROUTE: "0" });
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+});

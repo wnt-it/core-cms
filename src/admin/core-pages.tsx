@@ -5,6 +5,7 @@ import VersionPage from "./VersionPage";
 import SettingsPage, { type EinstellungenOptions } from "./SettingsPage";
 import PopupPage from "../popup/PopupPage";
 import ConsentAdminPage from "../consent/ConsentAdminPage";
+import DocumentsPage from "../documents/DocumentsPage";
 import AdminSubmissionsPage from "../submissions/AdminSubmissionsPage";
 import LegalDocumentPage from "../legal/LegalDocumentPage";
 import ImpressumPage from "../legal/ImpressumPage";
@@ -28,6 +29,7 @@ export interface CoreAdminPage extends CoreAdminNavEntry {
 
 const COMPONENTS: Record<string, CoreAdminPage["Component"]> = {
   posteingang: () => <AdminSubmissionsPage />,
+  dokumente: DocumentsPage,
   einstellungen: ({ options }) => <SettingsPage options={options?.einstellungen} />,
   popup: PopupPage,
   datenschutz: DatenschutzAdminPage,
